@@ -7,8 +7,8 @@
 const int LIST_ITEM_LIMIT = 200000;
 
 namespace Data {
-    inline std::any getVariable(RenderedTarget& target, const std::string& variableName) {
-        const Variable* variable = target.lookupVariableByNameAndType(variableName, "", false);
+    inline std::any getVariable(RenderedTarget& target, const std::string& variableId) {
+        const Variable* variable = target.lookupVariableById(variableId);
         if (!variable) return 0.0;
         if (auto* scalar = std::get_if<std::any>(&variable->value)) {
             return *scalar;
@@ -16,22 +16,27 @@ namespace Data {
         return 0.0;
     }
 
-    inline void setVariableTo(RenderedTarget& target, const std::string& variableName, const std::any& value) {
-        Variable* variable = target.lookupVariableByNameAndType(variableName, "", false);
+    inline void setVariableTo(RenderedTarget& target, const std::string& variableId, const std::any& value) {
+        Variable* variable = target.lookupVariableById(variableId);
         if (variable) {
             variable->value = value;
             // TODO: if cloud variable, do cloud stuff
         }
     }
 
-    inline void changeVariableBy(RenderedTarget& target, const std::string& variableName, const std::any& value) {
-        Variable* variable = target.lookupVariableByNameAndType(variableName, "", false);
+    inline void changeVariableBy(RenderedTarget& target, const std::string& variableId, const std::any& value) {
+        Variable* variable = target.lookupVariableById(variableId);
+
         if (variable) {
-            const double castedValue = Cast::toNumber(variable->value);
-            const double dValue = Cast::toNumber(value);
-            const double newValue = castedValue + dValue;
-            variable->value = newValue;
-            // TODO: if cloud variable, do cloud stuff
+            if (auto* currentValue = std::get_if<std::any>(&variable->value)) {
+                const double castedValue = Cast::toNumber(*currentValue);
+                const double dValue = Cast::toNumber(value);
+
+                const double newValue = castedValue + dValue;
+                *currentValue = newValue;
+
+                // TODO: if cloud variable, do cloud stuff
+            }
         }
     }
 
@@ -57,8 +62,8 @@ namespace Data {
 
     // getListContents
 
-    inline void addToList(RenderedTarget& target, const std::string& listName, const std::any& value) {
-        Variable* variable = target.lookupVariableByNameAndType(listName, "list", true);
+    inline void addToList(RenderedTarget& target, const std::string& listId, const std::any& value) {
+        Variable* variable = target.lookupVariableById(listId);
         if (variable) {
             if (auto* list = std::get_if<std::vector<std::any>>(&variable->value)) {
                 if (list->size() < LIST_ITEM_LIMIT) {
@@ -69,8 +74,8 @@ namespace Data {
         }
     }
 
-    inline void deleteOfList(RenderedTarget& target, const std::string& listName, const std::any& index) {
-        Variable* variable = target.lookupVariableByNameAndType(listName, "list", true);
+    inline void deleteOfList(RenderedTarget& target, const std::string& listId, const std::any& index) {
+        Variable* variable = target.lookupVariableById(listId);
         if (!variable) return;
 
         auto* list = std::get_if<std::vector<std::any>>(&variable->value);
@@ -96,8 +101,8 @@ namespace Data {
         // variable->_monitorUpToDate = false;
     }
 
-    inline void deleteAllOfList(RenderedTarget& target, const std::string& listName) {
-        Variable* variable = target.lookupVariableByNameAndType(listName, "list", true);
+    inline void deleteAllOfList(RenderedTarget& target, const std::string& listId) {
+        Variable* variable = target.lookupVariableById(listId);
         if (variable) {
             auto* list = std::get_if<std::vector<std::any>>(&variable->value);
             if (list) {
@@ -106,16 +111,43 @@ namespace Data {
         }
     }
 
-    inline void insertAtList(RenderedTarget& target, const std::string& listName, const std::any& item, const std::any& index) {
-        // Stub
+    inline void insertAtList(RenderedTarget& target, const std::string& listId, const std::any& item, const std::any& index) {
+        Variable* variable = target.lookupVariableById(listId);
+        if (!variable) return;
+        auto* list = std::get_if<std::vector<std::any>>(&variable->value);
+        if (!list) return;
+
+        const Cast::ListIndex idx = Cast::toListIndex(index, list->size() + 1, false);
+        if (idx == Cast::LIST_INVALID()) return;
+        if (!std::holds_alternative<double>(idx)) return;
+
+        const double numericIdx = std::get<double>(idx);
+        if (numericIdx > LIST_ITEM_LIMIT) return;
+
+        list->insert(list->begin() + static_cast<std::ptrdiff_t>(numericIdx - 1.0), item);
+        if (list->size() > static_cast<size_t>(LIST_ITEM_LIMIT)) list->pop_back();
+        // variable->_monitorUpToDate = false;
     }
 
-    inline void replaceItemOfList(RenderedTarget& target, const std::string& listName, const std::any& index, const std::any& item) {
-        // Stub
+    inline void replaceItemOfList(RenderedTarget& target, const std::string& listId, const std::any& index, const std::any& item) {
+        Variable* variable = target.lookupVariableById(listId);
+        if (!variable) return;
+        auto* list = std::get_if<std::vector<std::any>>(&variable->value);
+        if (!list) return;
+
+        const Cast::ListIndex idx = Cast::toListIndex(index, list->size() + 1, false);
+        if (idx == Cast::LIST_INVALID()) return;
+        if (!std::holds_alternative<double>(idx)) return;
+
+        const double numericIdx = std::get<double>(idx);
+        if (numericIdx >= 1 && numericIdx <= static_cast<double>(list->size())) {
+            (*list)[static_cast<size_t>(numericIdx - 1.0)] = item;
+        }
+        // variable->_monitorUpToDate = false;
     }
 
-    inline std::any getItemOfList(RenderedTarget& target, const std::string& listName, const std::any& index) {
-        const Variable* variable = target.lookupVariableByNameAndType(listName, "list", true);
+    inline std::any getItemOfList(RenderedTarget& target, const std::string& listId, const std::any& index) {
+        const Variable* variable = target.lookupVariableById(listId);
         if (!variable) {
             return "";
         }
@@ -143,8 +175,8 @@ namespace Data {
         return (*list)[static_cast<size_t>(numericIdx - 1.0)];
     }
 
-    inline double getItemNumOfList(RenderedTarget& target, const std::string& listName, const std::any& item) {
-        const Variable* variable = target.lookupVariableByNameAndType(listName, "list", true);
+    inline double getItemNumOfList(RenderedTarget& target, const std::string& listId, const std::any& item) {
+        const Variable* variable = target.lookupVariableById(listId);
         if (!variable) {
             return 0.0;
         }
@@ -160,8 +192,8 @@ namespace Data {
         return 0.0;
     }
 
-    inline double lengthOfList(RenderedTarget& target, const std::string& listName) {
-        const Variable* variable = target.lookupVariableByNameAndType(listName, "list", true);
+    inline double lengthOfList(RenderedTarget& target, const std::string& listId) {
+        const Variable* variable = target.lookupVariableById(listId);
         if (!variable) {
             return 0.0;
         }
@@ -172,8 +204,8 @@ namespace Data {
         return static_cast<double>(list->size());
     }
 
-    inline bool listContainsItem(RenderedTarget& target, const std::string& listName, const std::any& item) {
-        const Variable* variable = target.lookupVariableByNameAndType(listName, "list", true);
+    inline bool listContainsItem(RenderedTarget& target, const std::string& listId, const std::any& item) {
+        const Variable* variable = target.lookupVariableById(listId);
         if (!variable) {
             return false;
         }

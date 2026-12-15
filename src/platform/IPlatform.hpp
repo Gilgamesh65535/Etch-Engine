@@ -1,6 +1,8 @@
 #pragma once
 
 #include <chrono>
+#include "Asset.hpp"
+#include "render/TargetProperties.hpp"
 
 class Scene;  // Forward declaration of Scene so IPlatform.hpp can include it without circular dependency
 
@@ -32,6 +34,12 @@ public:
     virtual bool getMouseDown() = 0;
     virtual bool getKeyPressed(const std::string& key) = 0;
     virtual std::chrono::system_clock::time_point getCurrentDateTime() = 0;
+
+    // Pen stuff
+    virtual void initPen() = 0;
+    virtual void penStamp(const CostumeAsset& costume, double x, double y, double size, double direction,
+                          RotationStyle rotationStyle = RotationStyle::ALL_AROUND,
+                          const Effects& effects = Effects()) = 0;
 
     // Rendering stuff
     virtual void beginFrame() = 0;

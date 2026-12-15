@@ -1,7 +1,9 @@
 #include "Sprite.hpp"
 
 #include <cmath>
+#include <limits>
 #include "Globals.hpp"
+#include "render/Collision.hpp"
 #include "Runtime.hpp"
 
 // Sprite class functions
@@ -97,6 +99,26 @@ std::pair<double, double> RenderedTarget::getFencedPosition(const double x, cons
     return {newX, newY};
 }
 */
+
+bool RenderedTarget::isTouchingPoint(const double x, const double y) {
+    return Collision::cloneTouching(*this, x, y);
+}
+
+bool RenderedTarget::isTouchingSprite(const std::string& spriteName) {
+    const std::string spriteNameStr = Cast::toString(spriteName);
+    const RenderedTarget* firstClone = g_scene->getSpriteTargetByName(spriteNameStr);
+    if (!firstClone || !firstClone->sprite) return false;
+
+    std::vector<const RenderedTarget*> candidates;
+    candidates.reserve(firstClone->sprite->clones.size());
+
+    for (const auto& clone : firstClone->sprite->clones) {
+        if (!clone || clone->dragging) continue;
+        candidates.push_back(clone.get());
+    }
+
+    return Collision::isTouchingClones(*this, candidates);
+}
 
 double RenderedTarget::getLayerOrder() const {
     auto it = std::find_if(g_scene->sprites.begin(), g_scene->sprites.end(),

@@ -1,12 +1,12 @@
 #pragma once
 
 #include <random>
-#include "util/Cast.hpp"
 #include "Globals.hpp"
 #include "Runtime.hpp"
 #include "Sequencer.hpp"
 #include "Sprite.hpp"
 #include "Variable.hpp"
+#include "util/Cast.hpp"
 
 namespace {
     inline void _renderBubble(RenderedTarget& target) {

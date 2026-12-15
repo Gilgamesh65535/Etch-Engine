@@ -7,11 +7,13 @@
 #include <iostream>
 #include <string>
 #include <vector>
-
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include <SDL2/SDL_mixer.h>
+#include "Globals.hpp"
+#include "render/Silhouette.hpp"
 #include "render/SvgRasterizer.hpp"
+#include "render/TargetProperties.hpp"
 #include "Runtime.hpp"
 #include "Sprite.hpp"
 
@@ -65,7 +67,7 @@ bool SDLPlatform::initialize() {
     }
 
     // Create a window
-    window = SDL_CreateWindow("Scratch", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 480, 360, SDL_WINDOW_SHOWN);
+    window = SDL_CreateWindow("Scratch", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, g_config.stageWidth, g_config.stageHeight, SDL_WINDOW_SHOWN);
     if (!window) {
         return false;
     }
@@ -137,14 +139,22 @@ bool SDLPlatform::loadAllAssets(Scene& scene) {
             const std::string name = std::filesystem::path(file).stem().string();
             SvgRasterizer::SvgInfo info;
             if (!SvgRasterizer::loadFile(name, file, info)) continue;
+
+            // Build the collision mask once per asset, at the costume's native size
+            std::shared_ptr<Silhouette> sil;
+            RasterImage img;
+            if (SvgRasterizer::rasterize(name, static_cast<int>(info.width), static_cast<int>(info.height), img)) {
+                sil = Silhouette::fromRGBA(img.rgba.data(), img.width, img.height, img.width * 4);
+            }
+
             for (auto& spritePtr : scene.sprites)
                 for (auto& costume : spritePtr->costumes)
                     if (costume.assetId == name) {
                         costume.width  = info.width;
                         costume.height = info.height;
-                        // rotationCenter is stored in the SVG's own coordinates, make it relative to the rendered image
                         costume.rotationCenterX = (costume.rotationCenterX - info.viewBoxX) * info.scale;
                         costume.rotationCenterY = (costume.rotationCenterY - info.viewBoxY) * info.scale;
+                        costume.silhouette = sil;
                     }
             continue;
         }
@@ -152,6 +162,14 @@ bool SDLPlatform::loadAllAssets(Scene& scene) {
             // Load image into VRAM
             SDL_Surface* surface = IMG_Load(file.c_str());
             if (!surface) continue;
+            // Create a silhouette for collision detection
+            SDL_Surface* rgba = SDL_ConvertSurfaceFormat(surface, SDL_PIXELFORMAT_RGBA32, 0);
+            std::shared_ptr<Silhouette> sil;
+            if (rgba) {
+                sil = Silhouette::fromRGBA(static_cast<const uint8_t*>(rgba->pixels), rgba->w, rgba->h, rgba->pitch);
+                SDL_FreeSurface(rgba);
+            }
+            // Create a texture from the surface (this copies the pixels into VRAM)
             SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
             SDL_FreeSurface(surface);
             if (!texture) continue;
@@ -167,6 +185,7 @@ bool SDLPlatform::loadAllAssets(Scene& scene) {
                     if (costume.assetId == name) {
                         costume.width = static_cast<uint32_t>(w);
                         costume.height = static_cast<uint32_t>(h);
+                        costume.silhouette = sil;
                     }
                 }
             }
@@ -244,59 +263,49 @@ void SDLPlatform::beginFrame() {
     SDL_RenderClear(renderer);
 }
 
+void SDLPlatform::initPen() {
+    penTexture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, g_config.stageWidth, g_config.stageHeight);
+
+    // Set the blend mode to blend so that we can draw with transparency
+    SDL_SetTextureBlendMode(penTexture, SDL_ComposeCustomBlendMode(
+        SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD,
+        SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD));
+
+    // A new target texture contains garbage, so clear it to transparent
+    SDL_SetRenderTarget(renderer, penTexture);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+    SDL_RenderClear(renderer);
+    SDL_SetRenderTarget(renderer, nullptr);
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+}
+
+void SDLPlatform::penStamp(const CostumeAsset& costume, double x, double y, double size, double direction,
+                           RotationStyle rotationStyle, const Effects& effects) {
+    if (!penTexture) initPen();  // Only create the pen when the project uses it
+    if (!penTexture) return;  // Creation failed
+
+    SDL_SetRenderTarget(renderer, penTexture);  // Paint on the pen canvas...
+    drawCostume(costume, x, y, size, direction, rotationStyle, effects);
+    SDL_SetRenderTarget(renderer, nullptr);  // ... then back to the window
+}
+
 void SDLPlatform::renderScene(const Scene& scene) {
     for (const auto& spritePtr : scene.sprites) {
         const Sprite& sprite = *spritePtr;
+
         for (const auto& clonePtr : sprite.clones) {
             const RenderedTarget& clone = *clonePtr;
-
             if (!clone.visible) continue;  // Skip invisible clones
+            if (clone.currentCostume >= clone.sprite->costumes.size()) continue;
 
-            // Get the current costume for this clone
-            if (clone.currentCostume >= clone.sprite->costumes.size()) continue;  // Invalid costume index
-            const CostumeAsset& costume = clone.sprite->costumes[clone.currentCostume];
-            if (costume.width == 0 || costume.height == 0) continue;  // Asset never loaded
+            drawCostume(clone.sprite->costumes[clone.currentCostume],
+                        clone.x, clone.y, clone.size, clone.direction,
+                        clone.rotationStyle, clone.effects);
+        }
 
-            // Stage pixels per costume pixel. This depends on the sprite's size and the bitmap resolution
-            const double scale = clone.size / 100.0 / costume.bitmapResolution;
-
-            // Find the texture for this costume
-            SDL_Texture* texture = nullptr;
-            if (costume.dataFormat == "svg") {
-                texture = getSvgTexture(costume, scale);  // Rasterized at the displayed size, cached
-                SDL_SetTextureScaleMode(texture, SDL_ScaleModeLinear);  // Smooth pixels
-            } else {
-                auto it = textures.find(costume.assetId);
-                if (it != textures.end()) texture = it->second;
-                SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest);  // Sharp pixels
-            }
-            if (!texture) continue;  // Texture not found
-
-            // Rotation center, in stage pixels
-            const double cx = costume.rotationCenterX * scale;
-            const double cy = costume.rotationCenterY * scale;
-
-            // Check if the sprite should be flipped
-            bool flip = clone.rotationStyle == RotationStyle::LEFT_RIGHT && clone.direction < 0.0;
-            double angle = clone.rotationStyle == RotationStyle::ALL_AROUND ? clone.direction - 90.0 : 0.0;
-
-            // The destination size comes from the costume's size, not the texture's
-            SDL_FRect dst;
-            dst.w = static_cast<float>(costume.width * scale);
-            dst.h = static_cast<float>(costume.height * scale);
-            double pivotX = flip ? dst.w - cx : cx;   // Mirrored sprite -> mirrored pivot
-            dst.x = static_cast<float>(240.0 + clone.x - pivotX);
-            dst.y = static_cast<float>(180.0 - clone.y - cy);
-            SDL_FPoint pivot = { static_cast<float>(pivotX), static_cast<float>(cy) };
-
-            // Effects
-            SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-            const double ghost = std::clamp(static_cast<double>(clone.effects.ghost), 0.0, 100.0);
-            SDL_SetTextureAlphaMod(texture, static_cast<Uint8>(std::round((1.0 - ghost / 100.0) * 255.0)));
-
-            // Render the sprite
-            SDL_RenderCopyExF(renderer, texture, nullptr, &dst, angle, &pivot,
-                            flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+        // Right after the stage is drawn, draw the pen, so every sprite after it ends up on top
+        if (penTexture && !sprite.clones.empty() && sprite.clones[0]->isStage) {
+            SDL_RenderCopy(renderer, penTexture, nullptr, nullptr);
         }
     }
 }
@@ -313,4 +322,49 @@ void SDLPlatform::endFrame() {
         double remaining = targetFrameTime - frameTime;
         SDL_Delay((Uint32)(remaining * 1000.0));
     }
+}
+
+void SDLPlatform::drawCostume(const CostumeAsset& costume, double x, double y, double size,
+                              double direction, RotationStyle rotationStyle, const Effects& effects) {
+    if (costume.width == 0 || costume.height == 0) return;  // Asset never loaded
+
+    // Stage pixels per costume pixel
+    const double scale = size / 100.0 / costume.bitmapResolution;
+
+    // Find the texture for this costume
+    SDL_Texture* texture = nullptr;
+    if (costume.dataFormat == "svg") {
+        texture = getSvgTexture(costume, scale);
+        if (texture) SDL_SetTextureScaleMode(texture, SDL_ScaleModeLinear);
+    } else {
+        auto it = textures.find(costume.assetId);
+        if (it != textures.end()) texture = it->second;
+        if (texture) SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest);
+    }
+    if (!texture) return;  // Texture not found
+
+    const double halfW = g_config.stageWidth / 2.0;
+    const double halfH = g_config.stageHeight / 2.0;
+
+    // Rotation center, in stage pixels
+    const double cx = costume.rotationCenterX * scale;
+    const double cy = costume.rotationCenterY * scale;
+
+    const bool flip = rotationStyle == RotationStyle::LEFT_RIGHT && direction < 0.0;
+    const double angle = rotationStyle == RotationStyle::ALL_AROUND ? direction - 90.0 : 0.0;
+
+    SDL_FRect dst;
+    dst.w = static_cast<float>(costume.width * scale);
+    dst.h = static_cast<float>(costume.height * scale);
+    const double pivotX = flip ? dst.w - cx : cx;
+    dst.x = static_cast<float>(halfW + x - pivotX);
+    dst.y = static_cast<float>(halfH - y - cy);
+    SDL_FPoint pivot = { static_cast<float>(pivotX), static_cast<float>(cy) };
+
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    const double ghost = std::clamp(static_cast<double>(effects.ghost), 0.0, 100.0);
+    SDL_SetTextureAlphaMod(texture, static_cast<Uint8>(std::round((1.0 - ghost / 100.0) * 255.0)));
+
+    SDL_RenderCopyExF(renderer, texture, nullptr, &dst, angle, &pivot,
+                      flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
 }

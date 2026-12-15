@@ -7,11 +7,14 @@
 #include <string>
 
 #include "Asset.hpp"
+#include "render/TargetProperties.hpp"
 
 #include "../IPlatform.hpp"
 
 class SDLPlatform : public IPlatform {
 public:
+    SDL_Texture* penTexture = nullptr;
+
     bool initialize() override;
     void shutdown() override;
 
@@ -31,6 +34,11 @@ public:
     bool getKeyPressed(const std::string& key) override;
     std::chrono::system_clock::time_point getCurrentDateTime() override;
 
+    void initPen() override;
+    void penStamp(const CostumeAsset& costume, double x, double y, double size, double direction,
+                  RotationStyle rotationStyle = RotationStyle::ALL_AROUND,
+                  const Effects& effects = Effects()) override;
+
     void beginFrame() override;
     void renderScene(const Scene& scene) override;
     void endFrame() override;
@@ -47,4 +55,7 @@ private:
     // Cache for rasterized SVG textures
     std::unordered_map<std::string, SDL_Texture*> svgTextures;
     SDL_Texture* getSvgTexture(const CostumeAsset& costume, double sizeScale);
+
+    void drawCostume(const CostumeAsset& costume, double x, double y, double size,
+                     double direction, RotationStyle rotationStyle, const Effects& effects);
 };

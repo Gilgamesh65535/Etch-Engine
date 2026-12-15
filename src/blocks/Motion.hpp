@@ -1,8 +1,11 @@
 #pragma once
 
+#include <array>
 #include <cmath>
+#include <optional>
 #include "util/Cast.hpp"
 #include "Globals.hpp"
+#include "platform/IPlatform.hpp"
 #include "Sprite.hpp"
 
 namespace {
@@ -10,6 +13,21 @@ namespace {
         const double rounded = std::round(coordinate);
         const double delta = coordinate - rounded;
         return (std::abs(delta) < 1e-9) ? rounded : coordinate;
+    }
+
+    inline std::optional<std::array<double, 2>> getTargetXY(const std::string& targetName) {
+        if (targetName == "_mouse_") {
+            if (!g_platform) return std::nullopt;
+            return std::array<double, 2>{ g_platform->getMouseX(), g_platform->getMouseY() };
+        }
+        if (targetName == "_random_") {
+            const double x = static_cast<double>(rand()) / RAND_MAX * g_config.stageWidth - g_config.stageWidth / 2.0;
+            const double y = static_cast<double>(rand()) / RAND_MAX * g_config.stageHeight - g_config.stageHeight / 2.0;
+            return std::array<double, 2>{ std::round(x), std::round(y) };
+        }
+        const RenderedTarget* t = g_scene->getSpriteTargetByName(targetName);
+        if (!t) return std::nullopt;  // 404
+        return std::array<double, 2>{ t->x, t->y };
     }
 }
 
@@ -26,12 +44,9 @@ namespace Motion {
         target.setXY(Cast::toNumber(x), Cast::toNumber(y));
     }
 
-    inline void getTargetXY(const std::any& targetName) {
-        // Stub
-    }
-
     inline void goTo(RenderedTarget& target, const std::any& targetName) {
-        // Stub
+        const auto targetXY = getTargetXY(Cast::toString(targetName));
+        if (targetXY) target.setXY((*targetXY)[0], (*targetXY)[1]);
     }
 
     inline void turnRight(RenderedTarget& target, const std::any& degrees) {
@@ -46,20 +61,29 @@ namespace Motion {
         target.setDirection(Cast::toNumber(direction));
     }
 
-    inline void pointTowards(RenderedTarget& target, const std::any& targetName) {
-        if (targetName.type() != typeid(std::string)) return;
+    inline void pointTowards(RenderedTarget& target, const std::any& towards) {
+        double targetX = 0.0;
+        double targetY = 0.0;
 
-        const std::string& name = Cast::toString(targetName);
-        if (name == "_mouse_") {
-            // Stub: Get mouse position from platform
-            return;
-        } else if (name == "_random_") {
+        const std::string towardsStr = Cast::toString(towards);
+        if (towardsStr == "_mouse_") {
+            targetX = g_platform->getMouseX();
+            targetY = g_platform->getMouseY();
+        } else if (towardsStr == "_random_") {
             const double randomDirection = std::round(static_cast<double>(rand()) / RAND_MAX * 360.0) - 180.0;
             target.setDirection(randomDirection);
             return;
         } else {
-            // Stub
+            const RenderedTarget* pointTarget = g_scene->getSpriteTargetByName(towardsStr);
+            if (!pointTarget) return;
+            targetX = pointTarget->x;
+            targetY = pointTarget->y;
         }
+
+        const double dx = targetX - target.x;
+        const double dy = targetY - target.y;
+        const double angle = 90 - std::atan2(dy, dx) * (180.0 / M_PI);
+        target.setDirection(angle);
     }
 
     inline void glide(RenderedTarget& target, const std::any& seconds, const std::any& x, const std::any& y) {

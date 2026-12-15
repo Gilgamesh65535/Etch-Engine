@@ -25,6 +25,11 @@ namespace JS {
             if (s == "Infinity" || s == "+Infinity") return std::numeric_limits<double>::infinity();
             if (s == "-Infinity") return -std::numeric_limits<double>::infinity();
 
+            // If the first character isn't a digit, a sign, or a decimal point, it's NaN
+            if (!std::isdigit(s[0]) && s[0] != '+' && s[0] != '-' && s[0] != '.') {
+                return std::numeric_limits<double>::quiet_NaN();
+            }
+
             // Hex, binary, octal
             if (s.size() > 2 && s[0] == '0') {
                 try {
@@ -75,7 +80,17 @@ namespace JS {
         } else if (value.type() == typeid(const char*)) {
             return std::any_cast<const char*>(value);
         } else if (value.type() == typeid(double)) {
-            return std::to_string(std::any_cast<double>(value));
+            double d = std::any_cast<double>(value);
+            if (std::isnan(d)) return "NaN";
+            if (std::isinf(d)) return d > 0 ? "Infinity" : "-Infinity";
+            // If it's a whole number, return it without decimal point
+            if (d == std::floor(d) && std::abs(d) < 1e15) {
+                return std::to_string(static_cast<long long>(d));
+            }
+            // Otherwise let the normal float formatting handle it
+            std::ostringstream oss;
+            oss << d;
+            return oss.str();
         } else if (value.type() == typeid(bool)) {
             return std::any_cast<bool>(value) ? "true" : "false";
         } else if (value.type() == typeid(std::nullptr_t)) {

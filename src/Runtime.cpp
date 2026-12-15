@@ -9,8 +9,6 @@ void Scene::addSprite(std::unique_ptr<Sprite> sprite) {
 }
 
 void Scene::registerHat(HatType type, HatScript hat, const std::unordered_map<std::string, std::string>& matchFields) {
-    hat.matchFields = matchFields;
-    hatScripts[type].push_back(hat);
     hat.id = nextScriptId++;
     hat.matchFields = matchFields;
     hatScripts[type].push_back(hat);

@@ -112,6 +112,6 @@ public:
         if (idx < 1.0 || idx > static_cast<double>(length)) {
             return LIST_INVALID();
         }
-        return idx;
+        return ListIndex(idx);
     }
 };

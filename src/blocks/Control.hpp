@@ -4,14 +4,24 @@
 #include "util/Cast.hpp"
 
 namespace Control {
-    inline void stop(const std::string& stopOption) {
-        const std::string option = JS::toLowerCase(stopOption);
+    inline void stop(Thread& currentThread, const std::string& option) {
         if (option == "all") {
-            // Stub: Requires full Sequencer definition to stop all threads
+            // Kill every thread, including this one
+            for (auto& t : threads) {
+                t->isKilled = true;
+            }
         } else if (option == "other scripts in sprite" || option == "other scripts in stage") {
-            // Stub: In a real implementation, this would stop the current script's thread
+            // Kill all threads belonging to the same sprite, except this one
+            for (auto& t : threads) {
+                if (t.get() != &currentThread && t->target->sprite == currentThread.target->sprite) {
+                    t->isKilled = true;
+                }
+            }
         } else if (option == "this script") {
-            // Stub: In a real implementation, this would stop all other threads for the current sprite
+            // Just kill the current thread
+            // currentThread.isKilled = true;
+
+            // "this script" has nothing to do here. The `return ThreadStatus::DONE;` the generator emits next ends it
         }
     }
 

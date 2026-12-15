@@ -14,9 +14,8 @@ static constexpr double WORK_TIME = 0.75 * (1.0 / 30.0);
 
 namespace Sequencer {
     void stepAllThreads(double dt);
-    inline void stepThread(Thread& thread);
 
-    void startHats(
+    std::vector<int> startHats(
         HatType type,
         const std::unordered_map<std::string, std::string>& optMatchFields = {},
         RenderedTarget* optTarget = nullptr

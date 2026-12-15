@@ -11,26 +11,14 @@
 
 #include "Asset.hpp"
 #include "Globals.hpp"
+#include "platform/IPlatform.hpp"
+#include "render/Collision.hpp"
+#include "render/TargetProperties.hpp"
+#include "util/Cast.hpp"
 #include "Variable.hpp"
 
 class RenderedTarget;
 extern bool g_redrawRequested;
-
-struct Effects {
-    float color      = 0.0f;
-    float fisheye    = 0.0f;
-    float whirl      = 0.0f;
-    float pixelate   = 0.0f;
-    float mosaic     = 0.0f;
-    float brightness = 0.0f;
-    float ghost      = 0.0f;
-};
-
-enum class RotationStyle : uint8_t {
-    ALL_AROUND,
-    LEFT_RIGHT,
-    DONT_ROTATE
-};
 
 enum class VideoState : uint8_t {
     OFF,
@@ -62,7 +50,11 @@ public:
 class Target {
 public:
     uint32_t id;
+
     std::unordered_map<std::string, Variable> variables;
+
+    Variable* lookupVariableById(const std::string& id);
+    const Variable* lookupVariableById(const std::string& id) const;
 
     Variable* lookupVariableByNameAndType(const std::string& name, std::string type, bool skipStage = false);
     const Variable* lookupVariableByNameAndType(const std::string& name, std::string type, bool skipStage = false) const;
@@ -128,8 +120,8 @@ public:
 
     inline void setVisible(bool visible) {
         if (isStage) return;
-        if (this->visible) g_redrawRequested = true;
         this->visible = !!visible;
+        if (this->visible) g_redrawRequested = true;
     }
 
     inline void setSize(double size) {
@@ -152,8 +144,8 @@ public:
 
         const double minScale = std::min(1.0, std::max(5.0 / origW, 5.0 / origH));
         const double maxScale = std::min(
-            (1.5 * 480.0) / origW,
-            (1.5 * 360.0) / origH
+            (1.5 * g_config.stageWidth) / origW,
+            (1.5 * g_config.stageHeight) / origH
         );
 
         this->size = std::clamp(size / 100.0, minScale, maxScale) * 100.0;
@@ -161,7 +153,6 @@ public:
     }
 
     inline void setEffect(const std::string& effectName, double value) {
-        std::cout << "setEffect '" << effectName << "' = " << value << "\n";
         if (effectName == "color") {
             effects.color = static_cast<float>(value);
         } else if (effectName == "fisheye") {
@@ -185,21 +176,25 @@ public:
         this->effects = Effects();
     }
 
-    inline bool isTouchingObject(const std::string& requestedObject); /* {
+    inline bool isTouchingObject(const std::string& requestedObject) {
         if (requestedObject == "_mouse_") {
             // TODO: If no mouse, return false
-            const double mouseX = g_platform ? g_platform->getMouseX() : 0.0;
-            const double mouseY = g_platform ? g_platform->getMouseY() : 0.0;
+            const double mouseX = g_platform->getMouseX();
+            const double mouseY = g_platform->getMouseY();
             return this->isTouchingPoint(mouseX, mouseY);
         } else if (requestedObject == "_edge_") {
-            // return this->isTouchingEdge();
+            return this->isTouchingEdge();
         }
-        // return this->isTouchingSprite(requestedObject);
-    } */
+        return this->isTouchingSprite(requestedObject);
+    }
 
-    inline bool isTouchingPoint(const double x, const double y) {
+    bool isTouchingPoint(const double x, const double y);
+
+    inline bool isTouchingEdge() {
         return false;  // Stub
     }
+
+    bool isTouchingSprite(const std::string& spriteName);
 
     inline void setCostume(double index) {
         if (visible) g_redrawRequested = true;

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include "render/Silhouette.hpp"
 
 class CostumeAsset {
 public:
@@ -12,6 +13,8 @@ public:
     std::string filename;
     double rotationCenterX = 0;
     double rotationCenterY = 0;
+
+    std::shared_ptr<Silhouette> silhouette = nullptr;  // For collision detection, may be null if the transpiler detects it's not needed
 
     // These aren't stored in project.json, but they're needed for the renderer, and so we save the costume width and height when loading the costume
     uint32_t width = 0;

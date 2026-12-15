@@ -10,6 +10,27 @@ extern Scene* g_scene;
 std::vector<std::unique_ptr<Thread>> threads;
 
 namespace Sequencer {
+    static ThreadStatus runThread(Thread& t) {
+        ThreadStatus s = t.script(t);
+        while (!t.isKilled) {
+            if (s == ThreadStatus::RUNNING) {
+                s = t.script(t);
+            } else if (s == ThreadStatus::DONE && !t.callStack.empty()) {
+                CallFrame f = std::move(t.callStack.back());
+                t.callStack.pop_back();
+                if (f.calleeWarp) t.warpDepth--;
+                t.script = std::move(f.script);
+                t.state = f.state;
+                t.loopStack = std::move(f.loopStack);
+                t.params = std::move(f.params);
+                s = t.script(t);
+            } else {
+                break;
+            }
+        }
+        return s;
+    }
+
     void stepAllThreads(double dt) {
         // Wait timers tick once per FRAME, not once per pass
         for (auto& t : threads)
@@ -22,6 +43,12 @@ namespace Sequencer {
 
         size_t numActive = SIZE_MAX;
         bool ranFirstTick = false;
+
+        // Reset warp timers for all threads, so that the 500ms budget starts from the beginning of this step
+        for (auto& t : threads) {
+            if (t->warpDepth > 0)
+                t->warpStart = std::chrono::steady_clock::now();
+        }
 
         while (!threads.empty() &&
             numActive > 0 &&
@@ -43,7 +70,7 @@ namespace Sequencer {
                     t.status = ThreadStatus::RUNNING;
 
                 if (t.status == ThreadStatus::RUNNING || t.status == ThreadStatus::YIELD)
-                    t.status = t.script(t);
+                    t.status = runThread(t);
 
                 // YIELD = "step me again next pass", so it still counts as active
                 if (t.status == ThreadStatus::RUNNING || t.status == ThreadStatus::YIELD) numActive++;
@@ -60,21 +87,18 @@ namespace Sequencer {
         }
     }
 
-    inline void stepThread(Thread& thread) {
-        thread.status = thread.script(thread);  // Execute the script function and update the status
-    }
-
-    void startHats(HatType requestedHatOpcode,
+    std::vector<int> startHats(HatType requestedHatOpcode,
                 const std::unordered_map<std::string, std::string>& optMatchFields,
                 RenderedTarget* optTarget) {
+        std::vector<int> spawnedScriptIds;
+
         auto it = g_scene->hatScripts.find(requestedHatOpcode);
-        if (it == g_scene->hatScripts.end()) return;  // No hats of this type registered
+        if (it == g_scene->hatScripts.end()) return spawnedScriptIds;
 
         for (const auto& hatScript : it->second) {
-            Sprite* owner = hatScript.target->sprite;  // Scripts belong to the sprite
+            Sprite* owner = hatScript.target->sprite;
             if (!owner) continue;
 
-            // Check if the match fields match (moved up: it depends on the script, not the clone)
             bool matched = true;
             for (const auto& [field, value] : optMatchFields) {
                 auto fieldIt = hatScript.matchFields.find(field);
@@ -86,15 +110,12 @@ namespace Sequencer {
             }
             if (!matched) continue;
 
-            // One thread per live instance (the original and every clone)
             for (const auto& clonePtr : owner->clones) {
                 RenderedTarget* t = clonePtr.get();
 
-                // If optTarget is specified, only run hats for that target
-                if (optTarget && t != optTarget) continue;  // Compares the clone, not the script's target
+                if (optTarget && t != optTarget) continue;
 
                 if (hatRestartsThreads(requestedHatOpcode)) {
-                    // Kill any existing threads for this hat on this target
                     for (auto& thread : threads) {
                         if (thread->target == t && thread->scriptId == hatScript.id) {
                             thread->isKilled = true;
@@ -102,17 +123,19 @@ namespace Sequencer {
                     }
                 }
 
-                // Start a new thread
                 auto newThread = std::make_unique<Thread>();
                 newThread->hatType = requestedHatOpcode;
-                newThread->target = t;               // CHANGED: the instance, not hatScript.target
+                newThread->target = t;
                 newThread->script = hatScript.script;
-                newThread->scriptId = hatScript.id;  // NEW
+                newThread->scriptId = hatScript.id;
                 threads.push_back(std::move(newThread));
+
+                spawnedScriptIds.push_back(hatScript.id);
             }
         }
-    }
 
+        return spawnedScriptIds;
+    }
 
     /*
         auto it = g_scene->hatScripts.find(requestedHatOpcode);

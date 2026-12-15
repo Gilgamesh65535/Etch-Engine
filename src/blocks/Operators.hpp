@@ -76,13 +76,11 @@ namespace Operators {
         return result;
     }
 
-    inline std::string letterOf(const std::any& string, const std::any& letter) {
-        const double index = Cast::toNumber(letter);
-        const std::string& str = Cast::toString(string);
-        if (index < 0 || index > static_cast<double>(str.size())) {
-            return "";
-        }
-        return std::string(1, str[static_cast<size_t>(index) - 1]);
+    inline std::string letterOf(const std::any& letter, const std::any& string) {
+        const double index = Cast::toNumber(letter) - 1.0;
+        const std::string str = Cast::toString(string);
+        if (index < 0.0 || index >= static_cast<double>(str.size())) return "";
+        return std::string(1, str[static_cast<size_t>(index)]);
     }
 
     inline double length(const std::any& string) {
