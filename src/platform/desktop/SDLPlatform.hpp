@@ -41,6 +41,7 @@ public:
 
     void beginFrame() override;
     void renderScene(const Scene& scene) override;
+    void waitForNextFrame() override;
     void endFrame() override;
 
 private:

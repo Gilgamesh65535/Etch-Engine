@@ -44,5 +44,6 @@ public:
     // Rendering stuff
     virtual void beginFrame() = 0;
     virtual void renderScene(const Scene& scene) = 0;
+    virtual void waitForNextFrame() = 0;
     virtual void endFrame() = 0;
 };

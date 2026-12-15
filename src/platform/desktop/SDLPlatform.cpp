@@ -310,18 +310,16 @@ void SDLPlatform::renderScene(const Scene& scene) {
     }
 }
 
+void SDLPlatform::waitForNextFrame() {
+    double deltaTime = getDeltaTime();
+    double timeToWait = targetFrameTime - deltaTime;
+    if (timeToWait > 0) {
+        SDL_Delay(static_cast<Uint32>(timeToWait * 1000.0));  // Convert seconds to milliseconds
+    }
+}
+
 void SDLPlatform::endFrame() {
     SDL_RenderPresent(renderer);
-
-    // Check how long the frame took
-    Uint64 frameEnd = SDL_GetPerformanceCounter();
-    double frameTime = (double)(frameEnd - frameStart) / SDL_GetPerformanceFrequency();
-
-    // If the frame took less time than the target, sleep for the remaining time
-    if (frameTime < targetFrameTime) {
-        double remaining = targetFrameTime - frameTime;
-        SDL_Delay((Uint32)(remaining * 1000.0));
-    }
 }
 
 void SDLPlatform::drawCostume(const CostumeAsset& costume, double x, double y, double size,
