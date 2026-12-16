@@ -24,10 +24,10 @@ bool greenFlagClicked = true;  // To start the project, TODO: Add settings to co
 #endif
 
 #if defined(_WIN32) || defined(__linux__)
-    #include "platform/desktop/SDLPlatform.hpp"
+    #include "platform/sdl/SDLPlatform.hpp"
     #define USE_SDL_PLATFORM
 #elif defined(GEKKO)
-    #include "platform/gamecube/GameCubePlatform.hpp"
+    #include "platform/ogc/OGCPlatform.hpp"
 #endif
 
 int main() {
@@ -36,7 +36,7 @@ int main() {
 #ifdef USE_SDL_PLATFORM
     platform = std::make_unique<SDLPlatform>();
 #elif defined(GEKKO)
-    platform = std::make_unique<GameCubePlatform>();
+    platform = std::make_unique<OGCPlatform>();
 #else
     #error "Unsupported platform"
 #endif
