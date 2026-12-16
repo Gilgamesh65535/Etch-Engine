@@ -1,11 +1,13 @@
 #include "SDLPlatform.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -130,8 +132,8 @@ bool SDLPlatform::loadAllAssets(Scene& scene) {
     }
 
     // Image and sound formats accepted by Scratch; TODO: Verify which formats are actually accepted by Scratch
-    const std::vector<std::string> IMAGE_FORMATS = { ".png", ".jpg" };
-    const std::vector<std::string> SOUND_FORMATS = { ".wav", ".mp3" };
+    static constexpr std::array<std::string_view, 2> IMAGE_FORMATS = { ".png", ".jpg" };
+    static constexpr std::array<std::string_view, 2> SOUND_FORMATS = { ".wav", ".mp3" };
 
     // Load each asset file into memory, sorting images into VRAM and sounds into RAM
     for (const auto& file : assetFiles) {
@@ -311,8 +313,8 @@ void SDLPlatform::renderScene(const Scene& scene) {
 }
 
 void SDLPlatform::waitForNextFrame() {
-    double deltaTime = getDeltaTime();
-    double timeToWait = targetFrameTime - deltaTime;
+    double elapsed = (double)(SDL_GetPerformanceCounter() - lastFrameTime) / SDL_GetPerformanceFrequency();
+    double timeToWait = targetFrameTime - elapsed;
     if (timeToWait > 0) {
         SDL_Delay(static_cast<Uint32>(timeToWait * 1000.0));  // Convert seconds to milliseconds
     }

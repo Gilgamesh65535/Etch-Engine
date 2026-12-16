@@ -111,12 +111,9 @@ namespace Sensing {
 
     inline double daysSince2000() {  // WE <3 THE DAYS SINCE 2000 BLOCK!!!
         using namespace std::chrono;
-
-        const system_clock::time_point now = g_platform->getCurrentDateTime();
-        const auto nowSeconds = duration_cast<seconds>(now.time_since_epoch()).count();
-        constexpr std::time_t secondsSinceEpochTo2000 = 946684800;
-
-        return static_cast<double>(nowSeconds - secondsSinceEpochTo2000) / (60.0 * 60.0 * 24.0);
+        const auto sinceEpoch = g_platform->getCurrentDateTime().time_since_epoch();
+        const double secs = duration<double>(sinceEpoch).count();   // keeps the fraction
+        return (secs - 946684800.0) / 86400.0;
     }
 
     inline double getLoudness() {
@@ -167,9 +164,11 @@ namespace Sensing {
         }
 
         const Variable* variable = attrTarget->lookupVariableByNameAndType(property, "", true);
-        if (variable) return variable->value;
+        if (variable) {
+            if (const auto* scalar = std::get_if<std::any>(&variable->value)) return *scalar;
+        }
 
-        return 0.0;
+        return 0;
     }
 
     inline std::string getUsername() {
